@@ -18,8 +18,8 @@ jobs:
                   applicationId 'com.projeto.overlayteclas'
                   minSdk 26
                   targetSdk 34
-                  versionCode 3
-                  versionName '0.3'
+                  versionCode 4
+                  versionName '0.4'
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -33,7 +33,10 @@ jobs:
               <application
                   android:label="@string/app_name"
                   android:theme="@android:style/Theme.DeviceDefault.Light">
-                  <activity android:name=".MainActivity" android:exported="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
@@ -74,6 +77,14 @@ jobs:
 
               public static SharedPreferences sp(Context c) {
                   return c.getSharedPreferences("ovcfg", Context.MODE_PRIVATE);
+              }
+
+              public static boolean showOn(Context c) {
+                  return sp(c).getBoolean("show", false);
+              }
+
+              public static void setShow(Context c, boolean on) {
+                  sp(c).edit().putBoolean("show", on).apply();
               }
 
               public static boolean mapOn(Context c) {
@@ -352,45 +363,218 @@ jobs:
 
           import android.app.Activity;
           import android.content.Intent;
+          import android.content.res.ColorStateList;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
           import android.os.Bundle;
           import android.provider.Settings;
-          import android.widget.Button;
+          import android.text.SpannableString;
+          import android.text.Spanned;
+          import android.text.style.ForegroundColorSpan;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.CompoundButton;
           import android.widget.LinearLayout;
+          import android.widget.ScrollView;
           import android.widget.Switch;
           import android.widget.TextView;
 
           public class MainActivity extends Activity {
-              @Override
-              protected void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  LinearLayout l = new LinearLayout(this);
-                  l.setOrientation(LinearLayout.VERTICAL);
-                  int p = (int) (24 * getResources().getDisplayMetrics().density);
-                  l.setPadding(p, p * 2, p, p);
+              private static final int BG = 0xFF050B1E;
+              private static final int CARD = 0xFF0B1630;
+              private static final int LINE = 0xFF1E90FF;
+              private static final int CYAN = 0xFF19B5FF;
+              private static final int WHITE = 0xFFFFFFFF;
+              private static final int SOFT = 0xFF8FB4E8;
+              private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+              private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+              private TextView status;
+              private Switch swShow;
+              private Switch swMap;
+
+              private int dp(int v) {
+                  return (int) (v * getResources().getDisplayMetrics().density);
+              }
+
+              private GradientDrawable box(int fill, int stroke, int radiusDp) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(fill);
+                  g.setStroke(dp(2), stroke);
+                  g.setCornerRadius(dp(radiusDp));
+                  return g;
+              }
+
+              private TextView text(CharSequence s, int sp, int color, boolean bold) {
                   TextView t = new TextView(this);
-                  t.setTextSize(18);
-                  t.setText("Overlay de Teclas v0.3\n\n"
-                          + "1. Ative o serviço na acessibilidade (botão 1).\n"
-                          + "2. Escolha onde as teclas ficam (botão 2) e toque em Salvar.\n"
-                          + "3. Ligue a chave abaixo para as teclas controlarem o jogo.\n"
-                          + "4. Conecte o teclado e abra o jogo.\n\n"
-                          + "Se a opção estiver bloqueada: Info do app > menu de 3 pontos > Permitir configurações restritas.\n");
-                  Button b1 = new Button(this);
-                  b1.setText("1. Abrir configurações de acessibilidade");
-                  b1.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-                  Button b2 = new Button(this);
-                  b2.setText("2. Configurar posição das teclas");
-                  b2.setOnClickListener(v -> startActivity(new Intent(this, ConfigActivity.class)));
-                  Switch sw = new Switch(this);
-                  sw.setTextSize(16);
-                  sw.setText("Teclas controlam o jogo: W pula, A e D lados, S agacha");
-                  sw.setChecked(Cfg.mapOn(this));
-                  sw.setOnCheckedChangeListener((bv, on) -> Cfg.setMap(this, on));
-                  l.addView(t);
-                  l.addView(b1);
-                  l.addView(b2);
-                  l.addView(sw);
-                  setContentView(l);
+                  t.setText(s);
+                  t.setTextSize(sp);
+                  t.setTextColor(color);
+                  if (bold) t.setTypeface(null, Typeface.BOLD);
+                  return t;
+              }
+
+              private LinearLayout card() {
+                  LinearLayout c = new LinearLayout(this);
+                  c.setOrientation(LinearLayout.VERTICAL);
+                  c.setBackground(box(CARD, LINE, 18));
+                  c.setPadding(dp(16), dp(14), dp(16), dp(14));
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+                  lp.topMargin = dp(12);
+                  c.setLayoutParams(lp);
+                  return c;
+              }
+
+              private View divider() {
+                  View d = new View(this);
+                  d.setBackgroundColor(LINE);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(2), dp(38));
+                  lp.setMargins(dp(12), 0, dp(12), 0);
+                  d.setLayoutParams(lp);
+                  return d;
+              }
+
+              private LinearLayout rowCard(String glyph, CharSequence title, int titleSp,
+                                           CharSequence sub, int subColor, View end) {
+                  LinearLayout c = card();
+                  LinearLayout row = new LinearLayout(this);
+                  row.setOrientation(LinearLayout.HORIZONTAL);
+                  row.setGravity(Gravity.CENTER_VERTICAL);
+                  TextView ic = text(glyph, 26, WHITE, false);
+                  ic.setGravity(Gravity.CENTER);
+                  ic.setLayoutParams(new LinearLayout.LayoutParams(dp(44), WRAP));
+                  row.addView(ic);
+                  row.addView(divider());
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  col.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP, 1f));
+                  col.addView(text(title, titleSp, WHITE, true));
+                  if (sub != null) col.addView(text(sub, 14, subColor, true));
+                  row.addView(col);
+                  if (end != null) row.addView(end);
+                  c.addView(row);
+                  return c;
+              }
+
+              private LinearLayout step(int n, String s) {
+                  LinearLayout r = new LinearLayout(this);
+                  r.setOrientation(LinearLayout.HORIZONTAL);
+                  r.setGravity(Gravity.CENTER_VERTICAL);
+                  LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(MATCH, WRAP);
+                  rp.topMargin = dp(10);
+                  r.setLayoutParams(rp);
+                  TextView num = text(String.valueOf(n), 15, WHITE, true);
+                  num.setGravity(Gravity.CENTER);
+                  GradientDrawable o = new GradientDrawable();
+                  o.setShape(GradientDrawable.OVAL);
+                  o.setColor(0xFF0A84FF);
+                  num.setBackground(o);
+                  LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(dp(32), dp(32));
+                  np.setMargins(0, 0, dp(12), 0);
+                  num.setLayoutParams(np);
+                  r.addView(num);
+                  TextView t = text(s, 16, WHITE, false);
+                  t.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP, 1f));
+                  r.addView(t);
+                  return r;
+              }
+
+              private Switch sw(boolean on, CompoundButton.OnCheckedChangeListener l) {
+                  Switch s = new Switch(this);
+                  int[][] st = {{android.R.attr.state_checked}, {}};
+                  s.setTrackTintList(new ColorStateList(st, new int[]{0xFF0A84FF, 0xFF3A4260}));
+                  s.setThumbTintList(new ColorStateList(st, new int[]{WHITE, 0xFFB8C0D8}));
+                  s.setChecked(on);
+                  s.setOnCheckedChangeListener(l);
+                  return s;
+              }
+
+              @Override
+              protected void onCreate(Bundle saved) {
+                  super.onCreate(saved);
+                  getWindow().setStatusBarColor(BG);
+                  getWindow().setNavigationBarColor(BG);
+
+                  ScrollView sv = new ScrollView(this);
+                  sv.setBackgroundColor(BG);
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  col.setPadding(dp(16), dp(24), dp(16), dp(28));
+
+                  SpannableString name = new SpannableString("Overlay de Teclas");
+                  name.setSpan(new ForegroundColorSpan(CYAN), 11, 17, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                  col.addView(rowCard("⚙", name, 22, "v0.4", SOFT, null));
+
+                  LinearLayout info = card();
+                  LinearLayout ih = new LinearLayout(this);
+                  ih.setOrientation(LinearLayout.HORIZONTAL);
+                  ih.setGravity(Gravity.CENTER_VERTICAL);
+                  ih.addView(text("ⓘ", 26, CYAN, false));
+                  TextView ht = text("Como usar", 20, WHITE, true);
+                  ht.setPadding(dp(10), 0, 0, 0);
+                  ih.addView(ht);
+                  info.addView(ih);
+                  View hl = new View(this);
+                  hl.setBackgroundColor(LINE);
+                  LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(MATCH, dp(2));
+                  hlp.topMargin = dp(10);
+                  hl.setLayoutParams(hlp);
+                  info.addView(hl);
+                  info.addView(step(1, "Dê a permissão no botão 1 (só uma vez)."));
+                  info.addView(step(2, "Escolha onde as teclas ficam (botão 2) e toque em Salvar."));
+                  info.addView(step(3, "Ligue \"Mostrar as teclas na tela\"."));
+                  info.addView(step(4, "Para jogar com o teclado, ligue \"Teclas controlam o jogo\"."));
+                  LinearLayout hb = new LinearLayout(this);
+                  hb.setOrientation(LinearLayout.VERTICAL);
+                  hb.setBackground(box(0xFF0A2447, LINE, 14));
+                  hb.setPadding(dp(14), dp(12), dp(14), dp(12));
+                  LinearLayout.LayoutParams hbp = new LinearLayout.LayoutParams(MATCH, WRAP);
+                  hbp.topMargin = dp(14);
+                  hb.setLayoutParams(hbp);
+                  hb.addView(text("Se a opção estiver bloqueada:", 14, SOFT, false));
+                  hb.addView(text("Info do app > Menu de 3 pontos > Permitir configurações restritas.", 15, CYAN, true));
+                  info.addView(hb);
+                  col.addView(info);
+
+                  LinearLayout stc = card();
+                  status = text("", 16, WHITE, true);
+                  stc.addView(status);
+                  col.addView(stc);
+
+                  LinearLayout c1 = rowCard("⚙", "1. Dar permissão (só uma vez)", 17, null, CYAN,
+                          text("›", 30, CYAN, true));
+                  c1.setClickable(true);
+                  c1.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  col.addView(c1);
+
+                  LinearLayout c2 = rowCard("📍", "2. Configurar posição das teclas", 17, null, CYAN,
+                          text("›", 30, CYAN, true));
+                  c2.setClickable(true);
+                  c2.setOnClickListener(v -> startActivity(new Intent(this, ConfigActivity.class)));
+                  col.addView(c2);
+
+                  swShow = sw(Cfg.showOn(this), (bv, on) -> Cfg.setShow(this, on));
+                  col.addView(rowCard("👁", "Mostrar as teclas na tela", 17,
+                          "Aparecem por cima dos jogos", CYAN, swShow));
+
+                  swMap = sw(Cfg.mapOn(this), (bv, on) -> Cfg.setMap(this, on));
+                  col.addView(rowCard("⌨", "Teclas controlam o jogo", 17,
+                          "W pula, A e D lados, S agacha", CYAN, swMap));
+
+                  sv.addView(col);
+                  setContentView(sv);
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  boolean ok = TeclasService.inst != null;
+                  status.setText(ok ? "Permissão: ✔ ativa"
+                          : "Permissão: ✖ falta ativar (toque no botão 1 e ative o Overlay de Teclas)");
+                  status.setTextColor(ok ? 0xFF3DDC84 : 0xFFFF6B6B);
+                  swShow.setChecked(Cfg.showOn(this));
+                  swMap.setChecked(Cfg.mapOn(this));
               }
           }
           FIM_ARQUIVO
@@ -424,8 +608,17 @@ jobs:
                   }
               }
 
+              private boolean hiddenByConfig = false;
+
+              private void applyShow() {
+                  if (root != null) {
+                      root.setVisibility(Cfg.showOn(this) && !hiddenByConfig ? View.VISIBLE : View.GONE);
+                  }
+              }
+
               public void setVisible(boolean v) {
-                  if (root != null) root.setVisibility(v ? View.VISIBLE : View.GONE);
+                  hiddenByConfig = !v;
+                  applyShow();
               }
 
               @Override
@@ -442,6 +635,7 @@ jobs:
                   lis = (sp, k) -> {
                       cfg = Cfg.load(TeclasService.this);
                       relayout();
+                      applyShow();
                   };
                   Cfg.sp(this).registerOnSharedPreferenceChangeListener(lis);
 
@@ -458,6 +652,7 @@ jobs:
                       p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
                   }
                   wm.addView(root, p);
+                  applyShow();
               }
 
               private void swipe(int code) {
@@ -574,3 +769,4 @@ jobs:
         with:
           name: overlay-teclas-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
