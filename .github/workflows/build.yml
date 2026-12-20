@@ -1,0 +1,250 @@
+name: Gerar APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Criar projeto Android
+        run: |
+          mkdir -p app/src/main/java/com/projeto/overlayteclas app/src/main/res/xml app/src/main/res/values
+          cat > app/build.gradle <<'FIM_ARQUIVO'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.projeto.overlayteclas'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.projeto.overlayteclas'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '0.1'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          FIM_ARQUIVO
+          cat > app/src/main/AndroidManifest.xml <<'FIM_ARQUIVO'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="@string/app_name"
+                  android:theme="@android:style/Theme.DeviceDefault.Light">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".TeclasService"
+                      android:exported="true"
+                      android:label="@string/app_name"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService"/>
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_config"/>
+                  </service>
+              </application>
+          </manifest>
+          FIM_ARQUIVO
+          cat > app/src/main/java/com/projeto/overlayteclas/MainActivity.java <<'FIM_ARQUIVO'
+          package com.projeto.overlayteclas;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  int p = (int) (24 * getResources().getDisplayMetrics().density);
+                  l.setPadding(p, p * 2, p, p);
+                  TextView t = new TextView(this);
+                  t.setTextSize(18);
+                  t.setText("Overlay de Teclas (teste)\n\n"
+                          + "1. Toque no botão abaixo.\n"
+                          + "2. Procure \"Overlay de Teclas\" e ative.\n"
+                          + "3. Conecte o teclado e abra qualquer app ou jogo.\n\n"
+                          + "O WASD aparece no canto de baixo à esquerda e acende quando você aperta as teclas.\n\n"
+                          + "Se a opção estiver bloqueada: Info do app > menu de 3 pontos > Permitir configurações restritas.");
+                  Button bt = new Button(this);
+                  bt.setText("Abrir configurações de acessibilidade");
+                  bt.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  l.addView(t);
+                  l.addView(bt);
+                  setContentView(l);
+              }
+          }
+          FIM_ARQUIVO
+          cat > app/src/main/java/com/projeto/overlayteclas/TeclasService.java <<'FIM_ARQUIVO'
+          package com.projeto.overlayteclas;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.graphics.PixelFormat;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.view.Gravity;
+          import android.view.KeyEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import java.util.HashMap;
+
+          public class TeclasService extends AccessibilityService {
+              private WindowManager wm;
+              private LinearLayout root;
+              private final HashMap<Integer, TextView> keys = new HashMap<>();
+
+              private int dp(int v) {
+                  return (int) (v * getResources().getDisplayMetrics().density);
+              }
+
+              private void paint(TextView t, boolean on) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setCornerRadius(dp(10));
+                  g.setColor(on ? Color.WHITE : Color.BLACK);
+                  t.setBackground(g);
+                  t.setTextColor(on ? Color.BLACK : Color.WHITE);
+              }
+
+              private TextView key(String s, int code) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(20);
+                  t.setTypeface(null, Typeface.BOLD);
+                  t.setGravity(Gravity.CENTER);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
+                  lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                  t.setLayoutParams(lp);
+                  paint(t, false);
+                  keys.put(code, t);
+                  return t;
+              }
+
+              @Override
+              protected void onServiceConnected() {
+                  super.onServiceConnected();
+                  if (root != null) return;
+                  wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+
+                  LinearLayout r1 = new LinearLayout(this);
+                  View sp = new View(this);
+                  sp.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(52)));
+                  r1.addView(sp);
+                  r1.addView(key("W", KeyEvent.KEYCODE_W));
+
+                  LinearLayout r2 = new LinearLayout(this);
+                  r2.addView(key("A", KeyEvent.KEYCODE_A));
+                  r2.addView(key("S", KeyEvent.KEYCODE_S));
+                  r2.addView(key("D", KeyEvent.KEYCODE_D));
+
+                  root.addView(r1);
+                  root.addView(r2);
+
+                  WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                          PixelFormat.TRANSLUCENT);
+                  p.gravity = Gravity.BOTTOM | Gravity.START;
+                  p.x = dp(16);
+                  p.y = dp(16);
+                  wm.addView(root, p);
+              }
+
+              @Override
+              protected boolean onKeyEvent(KeyEvent e) {
+                  int a = e.getAction();
+                  if (a == KeyEvent.ACTION_DOWN || a == KeyEvent.ACTION_UP) {
+                      TextView t = keys.get(e.getKeyCode());
+                      if (t != null) paint(t, a == KeyEvent.ACTION_DOWN);
+                  }
+                  return false;
+              }
+
+              @Override
+              public void onAccessibilityEvent(AccessibilityEvent event) {
+              }
+
+              @Override
+              public void onInterrupt() {
+              }
+
+              @Override
+              public boolean onUnbind(Intent intent) {
+                  if (wm != null && root != null) {
+                      try {
+                          wm.removeView(root);
+                      } catch (Exception ignored) {
+                      }
+                      root = null;
+                  }
+                  return super.onUnbind(intent);
+              }
+          }
+          FIM_ARQUIVO
+          cat > app/src/main/res/values/strings.xml <<'FIM_ARQUIVO'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Overlay de Teclas</string>
+              <string name="desc">Lê o teclado conectado para acender as teclas WASD na tela.</string>
+          </resources>
+          FIM_ARQUIVO
+          cat > app/src/main/res/xml/accessibility_config.xml <<'FIM_ARQUIVO'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagRequestFilterKeyEvents"
+              android:canRequestFilterKeyEvents="true"
+              android:description="@string/desc"
+              android:notificationTimeout="100"/>
+          FIM_ARQUIVO
+          cat > build.gradle <<'FIM_ARQUIVO'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          FIM_ARQUIVO
+          cat > gradle.properties <<'FIM_ARQUIVO'
+          org.gradle.jvmargs=-Xmx2048m
+          android.nonTransitiveRClass=true
+          FIM_ARQUIVO
+          cat > settings.gradle <<'FIM_ARQUIVO'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "OverlayTeclas"
+          include ':app'
+          FIM_ARQUIVO
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Compilar
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overlay-teclas-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
