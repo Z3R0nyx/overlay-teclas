@@ -11,6 +11,8 @@ jobs:
           mkdir -p app/src/main/java/com/projeto/overlayteclas app/src/main/res/xml app/src/main/res/values app/src/main/res/drawable-nodpi app/src/main/res/mipmap-anydpi-v26 app/src/main/assets
           cat > app/build.gradle <<'FIM_ARQUIVO'
           plugins { id 'com.android.application' }
+          // A cada atualização, aumente só este número (a versão mostrada no app é calculada).
+          def appCode = 11
           android {
               namespace 'com.projeto.overlayteclas'
               compileSdk 34
@@ -18,8 +20,8 @@ jobs:
                   applicationId 'com.projeto.overlayteclas'
                   minSdk 26
                   targetSdk 34
-                  versionCode 9
-                  versionName '0.4'
+                  versionCode appCode
+                  versionName "0.${appCode - 6}"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -907,6 +909,14 @@ jobs:
               private Switch swMap;
               private Switch swLand;
 
+              private String ver() {
+                  try {
+                      return "v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                  } catch (Exception e) {
+                      return "v?";
+                  }
+              }
+
               private int dp(int v) {
                   return (int) (v * getResources().getDisplayMetrics().density);
               }
@@ -1030,7 +1040,7 @@ jobs:
 
                   SpannableString name = new SpannableString("Overlay de Teclas");
                   name.setSpan(new ForegroundColorSpan(CYAN), 11, 17, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                  col.addView(rowCard("⚙", name, 22, "v0.4", SOFT, null));
+                  col.addView(rowCard("⚙", name, 22, ver(), SOFT, null));
 
                   LinearLayout info = card();
                   LinearLayout ih = new LinearLayout(this);
@@ -1324,6 +1334,10 @@ jobs:
                   CharSequence pk = event.getPackageName();
                   if (pk == null) return;
                   String p = pk.toString();
+                  if (p.equals(getPackageName())) {
+                      CharSequence cn = event.getClassName();
+                      if (cn == null || !cn.toString().startsWith(getPackageName() + ".")) return;
+                  }
                   if (ignorePkg(p) || p.equals(curPkg)) return;
                   curPkg = p;
                   applyOrient();
