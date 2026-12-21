@@ -12,7 +12,7 @@ jobs:
           cat > app/build.gradle <<'FIM_ARQUIVO'
           plugins { id 'com.android.application' }
           // A cada atualização, aumente só este número (a versão mostrada no app é calculada).
-          def appCode = 11
+          def appCode = 12
           android {
               namespace 'com.projeto.overlayteclas'
               compileSdk 34
@@ -1151,12 +1151,15 @@ jobs:
           import android.graphics.Path;
           import android.graphics.PixelFormat;
           import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.provider.Settings;
           import android.view.Gravity;
           import android.view.KeyEvent;
           import android.view.View;
           import android.view.WindowManager;
           import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
           import android.widget.FrameLayout;
           import android.widget.LinearLayout;
           import java.util.HashMap;
@@ -1177,6 +1180,9 @@ jobs:
 
               private LinearLayout orient;
               private String curPkg = "";
+              private long forcedAt = 0;
+              private final Handler h = new Handler(Looper.getMainLooper());
+              private final Runnable check = this::checkActive;
               private final HashMap<String, Boolean> gameCache = new HashMap<>();
               private boolean hiddenByConfig = false;
 
@@ -1202,6 +1208,7 @@ jobs:
 
               public void forceGame(String pkg) {
                   curPkg = pkg;
+                  forcedAt = System.currentTimeMillis();
                   applyOrient();
               }
 
@@ -1328,19 +1335,25 @@ jobs:
                   return false;
               }
 
+              private void checkActive() {
+                  AccessibilityNodeInfo r = getRootInActiveWindow();
+                  if (r == null) return;
+                  CharSequence pk = r.getPackageName();
+                  r.recycle();
+                  if (pk == null) return;
+                  String p = pk.toString();
+                  if (ignorePkg(p)) return;
+                  if (p.equals(getPackageName()) && System.currentTimeMillis() - forcedAt < 6000) return;
+                  if (p.equals(curPkg)) return;
+                  curPkg = p;
+                  applyOrient();
+              }
+
               @Override
               public void onAccessibilityEvent(AccessibilityEvent event) {
                   if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-                  CharSequence pk = event.getPackageName();
-                  if (pk == null) return;
-                  String p = pk.toString();
-                  if (p.equals(getPackageName())) {
-                      CharSequence cn = event.getClassName();
-                      if (cn == null || !cn.toString().startsWith(getPackageName() + ".")) return;
-                  }
-                  if (ignorePkg(p) || p.equals(curPkg)) return;
-                  curPkg = p;
-                  applyOrient();
+                  h.removeCallbacks(check);
+                  h.postDelayed(check, 250);
               }
 
               @Override
@@ -1350,6 +1363,7 @@ jobs:
               @Override
               public boolean onUnbind(Intent intent) {
                   inst = null;
+                  h.removeCallbacks(check);
                   if (lis != null) {
                       Cfg.sp(this).unregisterOnSharedPreferenceChangeListener(lis);
                       lis = null;
@@ -1587,6 +1601,7 @@ jobs:
               android:accessibilityFeedbackType="feedbackGeneric"
               android:accessibilityFlags="flagRequestFilterKeyEvents"
               android:canPerformGestures="true"
+              android:canRetrieveWindowContent="true"
               android:canRequestFilterKeyEvents="true"
               android:description="@string/desc"
               android:notificationTimeout="100"/>
