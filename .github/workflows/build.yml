@@ -12,7 +12,7 @@ jobs:
           cat > app/build.gradle <<'FIM_ARQUIVO'
           plugins { id 'com.android.application' }
           // A cada atualização, aumente só este número (a versão mostrada no app é calculada).
-          def appCode = 12
+          def appCode = 13
           android {
               namespace 'com.projeto.overlayteclas'
               compileSdk 34
@@ -340,6 +340,15 @@ jobs:
 
               public static void setGameLand(Context c, String pkg, boolean on) {
                   sp(c).edit().putBoolean("gl_" + pkg, on).apply();
+              }
+
+              public static int speed(Context c) {
+                  int v = sp(c).getInt("speed", 0);
+                  return (v < 0 || v > 3) ? 0 : v;
+              }
+
+              public static void setSpeed(Context c, int v) {
+                  sp(c).edit().putInt("speed", v).apply();
               }
 
               public static boolean landOn(Context c) {
@@ -890,6 +899,7 @@ jobs:
           import android.widget.CompoundButton;
           import android.widget.LinearLayout;
           import android.widget.ScrollView;
+          import android.widget.SeekBar;
           import android.widget.Switch;
           import android.widget.TextView;
           import android.widget.Toast;
@@ -1026,6 +1036,55 @@ jobs:
                           .show();
               }
 
+              private LinearLayout speedCard() {
+                  final String[] names = {"Padrão", "Médio", "Alto", "Ultra"};
+                  LinearLayout c = card();
+                  LinearLayout top = new LinearLayout(this);
+                  top.setOrientation(LinearLayout.HORIZONTAL);
+                  top.setGravity(Gravity.CENTER_VERTICAL);
+                  TextView ic = text("⚡", 26, WHITE, false);
+                  ic.setGravity(Gravity.CENTER);
+                  ic.setLayoutParams(new LinearLayout.LayoutParams(dp(44), WRAP));
+                  top.addView(ic);
+                  top.addView(divider());
+                  TextView title = text("Velocidade das teclas", 17, WHITE, true);
+                  title.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP, 1f));
+                  top.addView(title);
+                  final TextView lvl = text(names[Cfg.speed(this)], 17, CYAN, true);
+                  top.addView(lvl);
+                  c.addView(top);
+
+                  SeekBar sb = new SeekBar(this);
+                  sb.setMax(3);
+                  sb.setProgress(Cfg.speed(this));
+                  sb.setProgressTintList(ColorStateList.valueOf(0xFF0A84FF));
+                  sb.setThumbTintList(ColorStateList.valueOf(WHITE));
+                  LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
+                  slp.topMargin = dp(10);
+                  sb.setLayoutParams(slp);
+                  sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      @Override
+                      public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                          lvl.setText(names[value]);
+                          if (fromUser) Cfg.setSpeed(MainActivity.this, value);
+                      }
+
+                      @Override
+                      public void onStartTrackingTouch(SeekBar bar) {
+                      }
+
+                      @Override
+                      public void onStopTrackingTouch(SeekBar bar) {
+                      }
+                  });
+                  c.addView(sb);
+                  TextView hint = text("Mais rápido = o deslize acontece mais depressa. "
+                          + "No Ultra, alguns jogos podem não reconhecer.", 13, SOFT, false);
+                  hint.setPadding(0, dp(6), 0, 0);
+                  c.addView(hint);
+                  return c;
+              }
+
               @Override
               protected void onCreate(Bundle saved) {
                   super.onCreate(saved);
@@ -1109,6 +1168,7 @@ jobs:
                       }
                   });
                   col.addView(rowCard("⌨", "Teclas controlam o jogo", 17, null, CYAN, swMap));
+                  col.addView(speedCard());
 
                   swLand = sw(Cfg.landOn(this), (bv, on) -> {
                       Cfg.setLand(this, on);
@@ -1179,6 +1239,7 @@ jobs:
               }
 
               private LinearLayout orient;
+              private static final long[] DUR = {60L, 40L, 22L, 10L};
               private String curPkg = "";
               private long forcedAt = 0;
               private final Handler h = new Handler(Looper.getMainLooper());
@@ -1315,7 +1376,7 @@ jobs:
                   p.moveTo(w / 2f - dx / 2f, h / 2f - dy / 2f);
                   p.lineTo(w / 2f + dx / 2f, h / 2f + dy / 2f);
                   GestureDescription.Builder gb = new GestureDescription.Builder();
-                  gb.addStroke(new GestureDescription.StrokeDescription(p, 0, 60));
+                  gb.addStroke(new GestureDescription.StrokeDescription(p, 0, DUR[Cfg.speed(this)]));
                   dispatchGesture(gb.build(), null, null);
               }
 
