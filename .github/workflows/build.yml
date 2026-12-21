@@ -12,7 +12,7 @@ jobs:
           cat > app/build.gradle <<'FIM_ARQUIVO'
           plugins { id 'com.android.application' }
           // A cada atualização, aumente só este número (a versão mostrada no app é calculada).
-          def appCode = 13
+          def appCode = 14
           android {
               namespace 'com.projeto.overlayteclas'
               compileSdk 34
@@ -453,6 +453,7 @@ jobs:
                   root.addView(hint, hp);
 
                   panel = new HudPanel(this);
+                  panel.setMouseVisible(true);
                   root.addView(panel, new FrameLayout.LayoutParams(panel.pw, panel.ph));
                   panel.setOnTouchListener(new View.OnTouchListener() {
                       float gx, gy;
@@ -813,12 +814,13 @@ jobs:
               private final float d;
               private Typeface tf = Typeface.DEFAULT_BOLD;
               private final HashMap<Integer, TextView> keys = new HashMap<>();
+              private final LinearLayout mouseRow;
 
               public HudPanel(Context c) {
                   super(c);
                   d = c.getResources().getDisplayMetrics().density;
                   pw = (int) (174 * d);
-                  ph = (int) (116 * d);
+                  ph = (int) (174 * d);
                   setOrientation(VERTICAL);
                   try {
                       tf = Typeface.createFromAsset(c.getAssets(), "minecraft.ttf");
@@ -837,8 +839,14 @@ jobs:
                   r2.addView(key(c, "S", KeyEvent.KEYCODE_S));
                   r2.addView(key(c, "D", KeyEvent.KEYCODE_D));
 
+                  mouseRow = new LinearLayout(c);
+                  mouseRow.addView(key(c, "LMB", -1, 81));
+                  mouseRow.addView(key(c, "RMB", -2, 81));
+                  mouseRow.setVisibility(View.GONE);
+
                   addView(r1);
                   addView(r2);
+                  addView(mouseRow);
               }
 
               private void paint(TextView t, boolean on) {
@@ -850,18 +858,33 @@ jobs:
               }
 
               private TextView key(Context c, String s, int code) {
+                  return key(c, s, code, 52);
+              }
+
+              private TextView key(Context c, String s, int code, int wDp) {
                   TextView t = new TextView(c);
                   t.setText(s);
                   t.setTextSize(20);
                   t.setTypeface(tf);
                   t.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (52 * d), (int) (52 * d));
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (wDp * d), (int) (52 * d));
                   int m = (int) (3 * d);
                   lp.setMargins(m, m, m, m);
                   t.setLayoutParams(lp);
                   paint(t, false);
                   keys.put(code, t);
                   return t;
+              }
+
+              public void setMouseVisible(boolean v) {
+                  mouseRow.setVisibility(v ? View.VISIBLE : View.GONE);
+              }
+
+              public void flash(final int code) {
+                  final TextView t = keys.get(code);
+                  if (t == null) return;
+                  paint(t, true);
+                  postDelayed(() -> paint(t, false), 160);
               }
 
               public void setKey(int code, boolean on) {
@@ -1215,7 +1238,9 @@ jobs:
           import android.os.Looper;
           import android.provider.Settings;
           import android.view.Gravity;
+          import android.view.InputDevice;
           import android.view.KeyEvent;
+          import android.view.MotionEvent;
           import android.view.View;
           import android.view.WindowManager;
           import android.view.accessibility.AccessibilityEvent;
@@ -1239,6 +1264,7 @@ jobs:
               }
 
               private LinearLayout orient;
+              private View mouseWatch;
               private static final long[] DUR = {60L, 40L, 22L, 10L};
               private String curPkg = "";
               private long forcedAt = 0;
@@ -1260,6 +1286,50 @@ jobs:
                   }
                   gameCache.put(pkg, res);
                   return res;
+              }
+
+              private void onMouseClick(MotionEvent e) {
+                  if (panel == null) return;
+                  panel.setMouseVisible(true);
+                  boolean right = (e.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0;
+                  panel.flash(right ? -2 : -1);
+              }
+
+              private void applyMouse() {
+                  if (wm == null) return;
+                  boolean want = Cfg.showOn(this);
+                  if (want && mouseWatch == null) {
+                      View v = new View(this);
+                      v.setOnTouchListener((vw, e) -> {
+                          if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE
+                                  && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                              onMouseClick(e);
+                          }
+                          return false;
+                      });
+                      int type = Settings.canDrawOverlays(this)
+                              ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                              : WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
+                      WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                              1, 1, type,
+                              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                      | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                                      | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                              PixelFormat.TRANSLUCENT);
+                      lp.gravity = Gravity.TOP | Gravity.START;
+                      try {
+                          wm.addView(v, lp);
+                          mouseWatch = v;
+                      } catch (Exception ignored) {
+                          mouseWatch = null;
+                      }
+                  } else if (!want && mouseWatch != null) {
+                      try {
+                          wm.removeView(mouseWatch);
+                      } catch (Exception ignored) {
+                      }
+                      mouseWatch = null;
+                  }
               }
 
               private boolean ignorePkg(String p) {
@@ -1338,6 +1408,7 @@ jobs:
                       relayout();
                       applyShow();
                       applyOrient();
+                      applyMouse();
                   };
                   Cfg.sp(this).registerOnSharedPreferenceChangeListener(lis);
 
@@ -1356,6 +1427,7 @@ jobs:
                   wm.addView(root, p);
                   applyShow();
                   applyOrient();
+                  applyMouse();
               }
 
               private void swipe(int code) {
@@ -1428,6 +1500,13 @@ jobs:
                   if (lis != null) {
                       Cfg.sp(this).unregisterOnSharedPreferenceChangeListener(lis);
                       lis = null;
+                  }
+                  if (wm != null && mouseWatch != null) {
+                      try {
+                          wm.removeView(mouseWatch);
+                      } catch (Exception ignored) {
+                      }
+                      mouseWatch = null;
                   }
                   if (wm != null && orient != null) {
                       try {
