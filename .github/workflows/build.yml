@@ -12,7 +12,7 @@ jobs:
           cat > app/build.gradle <<'FIM_ARQUIVO'
           plugins { id 'com.android.application' }
           // A cada atualização, aumente só este número (a versão mostrada no app é calculada).
-          def appCode = 14
+          def appCode = 15
           android {
               namespace 'com.projeto.overlayteclas'
               compileSdk 34
@@ -288,6 +288,9 @@ jobs:
               public float y = 0.8f;
               public int si = 0;
               public int ri = 0;
+              public int font = 0xFFFFFFFF;
+              public int press = 0xFFFFFFFF;
+              public boolean mouseTop = false;
 
               public static SharedPreferences sp(Context c) {
                   return c.getSharedPreferences("ovcfg", Context.MODE_PRIVATE);
@@ -342,6 +345,14 @@ jobs:
                   sp(c).edit().putBoolean("gl_" + pkg, on).apply();
               }
 
+              public static boolean mouseOn(Context c) {
+                  return sp(c).getBoolean("mouse", false);
+              }
+
+              public static void setMouseOn(Context c, boolean on) {
+                  sp(c).edit().putBoolean("mouse", on).apply();
+              }
+
               public static int speed(Context c) {
                   int v = sp(c).getInt("speed", 0);
                   return (v < 0 || v > 3) ? 0 : v;
@@ -374,13 +385,17 @@ jobs:
                   g.y = p.getFloat("y", g.y);
                   g.si = p.getInt("si", 0);
                   g.ri = p.getInt("ri", 0);
+                  g.font = p.getInt("font", g.font);
+                  g.press = p.getInt("press", g.press);
+                  g.mouseTop = p.getBoolean("mtop", false);
                   if (g.si < 0 || g.si >= SIZES.length) g.si = 0;
                   if (g.ri < 0 || g.ri >= ROTS.length) g.ri = 0;
                   return g;
               }
 
               public void save(Context c) {
-                  sp(c).edit().putFloat("x", x).putFloat("y", y).putInt("si", si).putInt("ri", ri).apply();
+                  sp(c).edit().putFloat("x", x).putFloat("y", y).putInt("si", si).putInt("ri", ri)
+                          .putInt("font", font).putInt("press", press).putBoolean("mtop", mouseTop).apply();
               }
           }
           FIM_ARQUIVO
@@ -388,6 +403,8 @@ jobs:
           package com.projeto.overlayteclas;
 
           import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
           import android.os.Bundle;
           import android.view.Gravity;
@@ -409,6 +426,7 @@ jobs:
 
               private void upd() {
                   if (root != null && root.getWidth() > 0) {
+                      panel.applyStyle(cfg);
                       panel.applyCfg(cfg, root.getWidth(), root.getHeight());
                   }
               }
@@ -431,6 +449,50 @@ jobs:
                   b.setOnClickListener(l);
                   b.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                   return b;
+              }
+
+              private void pickColor(String title, final boolean forFont) {
+                  final int[] colors = {0xFFFFFFFF, 0xFFB0BEC5, 0xFFFF5252, 0xFFFFA726, 0xFFFFEE58, 0xFF66BB6A,
+                          0xFF26C6DA, 0xFF42A5F5, 0xFFAB47BC, 0xFFEC407A, 0xFF8D6E63, 0xFF000000};
+                  final AlertDialog[] holder = new AlertDialog[1];
+                  float dn = getResources().getDisplayMetrics().density;
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding((int) (16 * dn), (int) (8 * dn), (int) (16 * dn), (int) (8 * dn));
+                  LinearLayout row = null;
+                  for (int i = 0; i < colors.length; i++) {
+                      if (i % 4 == 0) {
+                          row = new LinearLayout(this);
+                          box.addView(row);
+                      }
+                      final int chosen = colors[i];
+                      View swatch = new View(this);
+                      GradientDrawable g = new GradientDrawable();
+                      g.setShape(GradientDrawable.OVAL);
+                      g.setColor(chosen);
+                      g.setStroke((int) (2 * dn), 0xFF8FB4E8);
+                      swatch.setBackground(g);
+                      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (52 * dn), (int) (52 * dn));
+                      lp.setMargins((int) (6 * dn), (int) (6 * dn), (int) (6 * dn), (int) (6 * dn));
+                      swatch.setLayoutParams(lp);
+                      swatch.setOnClickListener(v -> {
+                          if (forFont) {
+                              cfg.font = chosen;
+                          } else {
+                              cfg.press = chosen;
+                          }
+                          upd();
+                          if (!forFont) panel.flashAll();
+                          holder[0].dismiss();
+                      });
+                      row.addView(swatch);
+                  }
+                  holder[0] = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                          .setTitle(title)
+                          .setView(box)
+                          .setNegativeButton("Cancelar", null)
+                          .create();
+                  holder[0].show();
               }
 
               @Override
@@ -504,6 +566,18 @@ jobs:
 
                   LinearLayout bar = new LinearLayout(this);
                   bar.setOrientation(LinearLayout.VERTICAL);
+                  LinearLayout r3 = new LinearLayout(this);
+                  r3.addView(btn("Cor das letras", v -> pickColor("Cor das letras", true)));
+                  r3.addView(btn("Cor ao apertar", v -> pickColor("Cor ao apertar", false)));
+                  final Button bm = btn(cfg.mouseTop ? "Mouse: em cima" : "Mouse: embaixo", null);
+                  bm.setOnClickListener(v -> {
+                      cfg.mouseTop = !cfg.mouseTop;
+                      bm.setText(cfg.mouseTop ? "Mouse: em cima" : "Mouse: embaixo");
+                      upd();
+                  });
+                  r3.addView(bm);
+
+                  bar.addView(r3);
                   bar.addView(r1);
                   bar.addView(r2);
                   FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
@@ -807,6 +881,8 @@ jobs:
           import android.widget.LinearLayout;
           import android.widget.TextView;
           import java.util.HashMap;
+          import java.util.HashSet;
+          import java.util.Map;
 
           public class HudPanel extends LinearLayout {
               public final int pw;
@@ -814,7 +890,13 @@ jobs:
               private final float d;
               private Typeface tf = Typeface.DEFAULT_BOLD;
               private final HashMap<Integer, TextView> keys = new HashMap<>();
+              private final HashSet<Integer> down = new HashSet<>();
               private final LinearLayout mouseRow;
+              private int fontColor = Color.WHITE;
+              private int pressColor = Color.WHITE;
+              private int sFont = 0;
+              private int sPress = 0;
+              private int sTop = -1;
 
               public HudPanel(Context c) {
                   super(c);
@@ -849,12 +931,17 @@ jobs:
                   addView(mouseRow);
               }
 
+              private int contrast(int c) {
+                  double lum = 0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c);
+                  return lum > 150 ? Color.BLACK : Color.WHITE;
+              }
+
               private void paint(TextView t, boolean on) {
                   GradientDrawable g = new GradientDrawable();
                   g.setCornerRadius(10 * d);
-                  g.setColor(on ? Color.WHITE : Color.BLACK);
+                  g.setColor(on ? pressColor : Color.BLACK);
                   t.setBackground(g);
-                  t.setTextColor(on ? Color.BLACK : Color.WHITE);
+                  t.setTextColor(on ? contrast(pressColor) : fontColor);
               }
 
               private TextView key(Context c, String s, int code) {
@@ -880,14 +967,45 @@ jobs:
                   mouseRow.setVisibility(v ? View.VISIBLE : View.GONE);
               }
 
+              public void applyStyle(Cfg g) {
+                  int top = g.mouseTop ? 1 : 0;
+                  if (g.font == sFont && g.press == sPress && top == sTop) return;
+                  sFont = g.font;
+                  sPress = g.press;
+                  sTop = top;
+                  fontColor = g.font;
+                  pressColor = g.press;
+                  removeView(mouseRow);
+                  addView(mouseRow, g.mouseTop ? 0 : 2);
+                  for (Map.Entry<Integer, TextView> en : keys.entrySet()) {
+                      paint(en.getValue(), down.contains(en.getKey()));
+                  }
+              }
+
               public void flash(final int code) {
                   final TextView t = keys.get(code);
                   if (t == null) return;
                   paint(t, true);
-                  postDelayed(() -> paint(t, false), 160);
+                  postDelayed(() -> paint(t, down.contains(code)), 160);
+              }
+
+              public void flashAll() {
+                  final int[] codes = {KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S,
+                          KeyEvent.KEYCODE_D, -1, -2};
+                  for (final int code : codes) {
+                      final TextView t = keys.get(code);
+                      if (t == null) continue;
+                      paint(t, true);
+                      postDelayed(() -> paint(t, down.contains(code)), 700);
+                  }
               }
 
               public void setKey(int code, boolean on) {
+                  if (on) {
+                      down.add(code);
+                  } else {
+                      down.remove(code);
+                  }
                   TextView t = keys.get(code);
                   if (t != null) paint(t, on);
               }
@@ -940,6 +1058,7 @@ jobs:
               private TextView status;
               private Switch swShow;
               private Switch swMap;
+              private Switch swMouse;
               private Switch swLand;
 
               private String ver() {
@@ -1182,6 +1301,18 @@ jobs:
                   col.addView(rowCard("👁", "Mostrar as teclas na tela", 17,
                           "Aparecem por cima dos jogos", CYAN, swShow));
 
+                  swMouse = sw(Cfg.mouseOn(this), (bv, on) -> {
+                      Cfg.setMouseOn(this, on);
+                      if (on && !Settings.canDrawOverlays(this)) {
+                          Toast.makeText(this, "Para perceber os cliques, permita \"Aparecer sobre outros apps\"",
+                                  Toast.LENGTH_LONG).show();
+                          startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                  Uri.parse("package:" + getPackageName())));
+                      }
+                  });
+                  col.addView(rowCard("🖱", "Mostrar cliques do mouse", 17,
+                          "LMB e RMB junto das teclas", CYAN, swMouse));
+
                   swMap = sw(Cfg.mapOn(this), (bv, on) -> {
                       if (on && !Cfg.mapOn(this)) {
                           bv.setChecked(false);
@@ -1219,6 +1350,7 @@ jobs:
                   swShow.setChecked(Cfg.showOn(this));
                   swMap.setChecked(Cfg.mapOn(this));
                   swLand.setChecked(Cfg.landOn(this));
+                  swMouse.setChecked(Cfg.mouseOn(this));
               }
           }
           FIM_ARQUIVO
@@ -1289,15 +1421,14 @@ jobs:
               }
 
               private void onMouseClick(MotionEvent e) {
-                  if (panel == null) return;
-                  panel.setMouseVisible(true);
+                  if (panel == null || !Cfg.mouseOn(this)) return;
                   boolean right = (e.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0;
                   panel.flash(right ? -2 : -1);
               }
 
               private void applyMouse() {
                   if (wm == null) return;
-                  boolean want = Cfg.showOn(this);
+                  boolean want = Cfg.showOn(this) && Cfg.mouseOn(this);
                   if (want && mouseWatch == null) {
                       View v = new View(this);
                       v.setOnTouchListener((vw, e) -> {
@@ -1402,9 +1533,15 @@ jobs:
                   root = new FrameLayout(this);
                   panel = new HudPanel(this);
                   root.addView(panel, new FrameLayout.LayoutParams(panel.pw, panel.ph));
+                  panel.setMouseVisible(Cfg.mouseOn(this));
+                  panel.applyStyle(cfg);
                   root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> relayout());
                   lis = (sp, k) -> {
                       cfg = Cfg.load(TeclasService.this);
+                      if (panel != null) {
+                          panel.setMouseVisible(Cfg.mouseOn(TeclasService.this));
+                          panel.applyStyle(cfg);
+                      }
                       relayout();
                       applyShow();
                       applyOrient();
